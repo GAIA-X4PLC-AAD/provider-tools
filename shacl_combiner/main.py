@@ -1,17 +1,16 @@
 from pathlib import Path
-from utils.utils import load_jsonld_file, get_shacle_from_json_graph
+from utils.rdf import load_jsonld_file, get_shacl_from_json_graph
+from utils.constants import ENVITED_URL, ENVITEDX_NAME
 
 import argparse
 import logging
 
 logger = logging.getLogger(__name__)
-
-gaiax_url_part = 'GAIA-X4PLC-AAD/ontology-management-base'
    
 def main():
     parser = argparse.ArgumentParser(prog='main.py', description='combine shalce file for jsonLD to one file')
     parser.add_argument('filename', type=str,help='json LD filename')
-    parser.add_argument('-out', type=str, help='output path for combined shacle file')
+    parser.add_argument('-out', type=str, help='output path for combined shacl file')
     args = parser.parse_args()
 
     # load json
@@ -19,8 +18,8 @@ def main():
     data_graph = load_jsonld_file(json_LD_file)  
 
     # load shacls
-    prefixes_to_add = {'envited-x' : 'https://ontologies.envited-x.net/envited-x/v2/ontology#'}
-    shacl_graph = get_shacle_from_json_graph(data_graph, prefixes_to_add)
+    prefixes_to_add = {ENVITEDX_NAME : f'{ENVITED_URL}{ENVITEDX_NAME}/v2/ontology#'}
+    shacl_graph = get_shacl_from_json_graph(data_graph, prefixes_to_add)
 
     output_path = Path(args.out)
     if not output_path.exists():

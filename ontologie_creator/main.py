@@ -3,6 +3,7 @@
 
 from rdflib import Graph, Literal, Namespace, BNode
 from rdflib.namespace import XSD, OWL, RDF, RDFS, SH, SKOS, DCTERMS
+from utils.constants import GAIAX_CORE_NS, GAIAX_TRUST_NS, SHACL_NS
 
 import pandas as pd
 import argparse
@@ -12,7 +13,7 @@ import os
 logger = logging.getLogger(__name__)
 
 # data string to data type
-dataTypeMap = {
+DATA_TYPE_MAP = {
     'string': {'type' : XSD.string},
     'boolean': {'type' : XSD.boolean},
     'date': {'type' : XSD.dateTime},
@@ -44,7 +45,7 @@ dataTypeMap = {
 }   
 
 # use only this rows for import
-use_row_names = {
+USE_ROW_NAME = {
     'category' : str, 
     'subtype' : str, 
     'attribute_name' : str, 
@@ -58,15 +59,17 @@ use_row_names = {
 # used data_type_node
 used_data_type_nodes = set()
 
-def check_special_chars(s):
+# check special chars in string
+def check_special_chars(string : str) -> bool:
     special_chars = [" ", "/", "..."]
     for char in special_chars:
-        if char in s:
-            logger.error(f'attribute name {s} has unsuported chars!')
+        if char in string:
+            logger.error(f'attribute name {string} has unsuported chars!')
             return True
     return False
 
-def to_camel_case(s):
+# convert str to camel case forma
+def to_camel_case(s : str) -> str:
     words = s.split()
     if not words:
         return s
@@ -77,7 +80,8 @@ def to_camel_case(s):
         camel_case_string += word.capitalize()
     return camel_case_string
 
-def is_utf16_le(string):
+# check if utf16-le is used for string encoding
+def is_utf16_le(string: str) -> bool:
     try:
         string.encode('utf-16le')
         return True
@@ -85,8 +89,8 @@ def is_utf16_le(string):
         logger.exception(f'string {string} has utf16 chars!')
         return False
 
-
-def addData(category, subcategory, data_name, data, attributes):
+# add to attributes
+def addData(category : str, subcategory : str, data_name : str, data : dict, attributes : dict):
     if category not in attributes:
         attributes[category] = {}
     if subcategory not in attributes[category]:
@@ -95,11 +99,11 @@ def addData(category, subcategory, data_name, data, attributes):
         attributes[category][subcategory][data_name] = {}
     attributes[category][subcategory][data_name] = data
 
-
-def read_from_excel(table):
+# read excel file
+def read_from_excel(filename: str) ->dict:
     
     # read excel file
-    df = pd.read_excel(table, header=0, usecols=use_row_names)
+    df = pd.read_excel(filename, header=0, usecols=USE_ROW_NAME)
 
     #convert all values to str
     for c in df.columns.values:
@@ -162,7 +166,7 @@ def read_from_excel(table):
                 elif attrib_data['data_type'] == "nan":
                     attrib_data['data_type'] = dataTypeMap['string']
                 else:
-                    logger.error(f'unsupported datatype: {attrib_data['data_type']} for {attrib}')
+                    logger.error(f"unsupported datatype: {attrib_data['data_type']} for {attrib}")
                 """
 
                 # convert frequency str to min max
@@ -180,17 +184,17 @@ def read_from_excel(table):
                     attrib_data['frequency_min'] = 0
                 else:
                     logger.info(type(attrib_data['frequency']))
-                    logger.error(f'unsupported frequency: {attrib_data['frequency']} for {attrib}')
+                    logger.error(f"unsupported frequency: {attrib_data['frequency']} for {attrib}")
 
                 # fix unit
                 if attrib_data['unit'] == 'nan' or attrib_data['unit'] == '-':
                     attrib_data['unit'] = ''    
     return attributes
 
-
+# create ontology
 def create_onotology(cat, cat_data, output_path, link_repro):
-    namespace_GaiaX_Core = Namespace('https://w3id.org/gaia-x/core#')
-    namespace_GaiaX_Trust = Namespace('https://registry.lab.gaia-x.eu/development/api/trusted-shape-registry/v1/shapes/jsonld/trustframework#')
+    namespace_GaiaX_Core = Namespace(GAIAX_CORE_NS)
+    namespace_GaiaX_Trust = Namespace(GAIAX_TRUST_NS)
  
     cat_lowercase = cat.lower()
 
@@ -206,16 +210,16 @@ def create_onotology(cat, cat_data, output_path, link_repro):
     # ontology and contributer
     node = cat_namespace['']
     ontology.add((node, RDF.type, OWL.Ontology))
-    ontology.add((node, DCTERMS.contributor, Literal(f'{cat_data["categorie_data"]['contributor']}')))
+    ontology.add((node, DCTERMS.contributor, Literal(f"{cat_data['categorie_data']['contributor']}")))
     ontology.add((node, RDFS.label, Literal(f'ontology definition for {cat}', lang='en')))
-    ontology.add((node, OWL.versionInfo, Literal(f'{cat_data["categorie_data"]['version']}',datatype=XSD.float)))
+    ontology.add((node, OWL.versionInfo, Literal(f"{cat_data['categorie_data']['version']}", datatype=XSD.float)))
 
     # category class
     node_cat = cat_namespace[f'{cat}']
     ontology.add((node_cat, RDF.type, OWL.Class))
     ontology.add((node_cat, RDFS.subClassOf, namespace_GaiaX_Core.Resource))
     ontology.add((node_cat, RDFS.label, Literal(f'class definition for {cat}')))
-    ontology.add((node_cat, RDFS.comment, Literal(f'{cat_data["categorie_data"]['description']}', lang='en')))
+    ontology.add((node_cat, RDFS.comment, Literal(f"{cat_data['categorie_data']['description']}", lang="en")))
 
     # write ontology
     file = output_path + ontology_name + '.ttl'
@@ -224,11 +228,11 @@ def create_onotology(cat, cat_data, output_path, link_repro):
         f.close()
         logger.info(f'write {ontology_name}')
 
-
+# handle data type
 def handle_data_type(root, propierty, cat_namespace, attrib_data):
     data_type = attrib_data['data_type']
-    if data_type in dataTypeMap:
-        type_data = dataTypeMap[data_type]        
+    if data_type in DATA_TYPE_MAP:
+        type_data = DATA_TYPE_MAP[data_type]        
         data_type_str = type_data['type']
         if '#' in data_type_str:
             root.add((propierty, SH.datatype, type_data['type']))
@@ -241,22 +245,22 @@ def handle_data_type(root, propierty, cat_namespace, attrib_data):
             root.add((propierty, SH.pattern, Literal(type_data['pattern'])))
 
         if 'values' in type_data:
-            SHACL = Namespace("http://www.w3.org/ns/shacl#")
+            namespace_Shacl = Namespace(SHACL_NS)
             type_data['values'].sort() # alpha numeric order ist imported
             in_constraint = root.resource(propierty)
             values = "(" + " ".join("'" + value + "'" for value in type_data['values']) + ")"
-            in_constraint.add(SHACL.in_, Literal(values))
+            in_constraint.add(namespace_Shacl.in_, Literal(values))
     else:
-        logger.error(f'unsupported datatype: {data_type} for {attrib_data['name']}')    
+        logger.error(f"unsupported datatype: {data_type} for {attrib_data['name']}")
 
-
+# create property for the shape
 def create_property(root, shape, cat_namespace, attrib_data, order):    
     propierty = BNode()
     root.add((shape, SH.property, propierty))
 
     handle_data_type(root, propierty, cat_namespace, attrib_data)
 
-    root.add((propierty, SH.path, cat_namespace[f'{attrib_data['name']}']))
+    root.add((propierty, SH.path, cat_namespace[f"{attrib_data['name']}"]))
 
     if 'frequency_min' in attrib_data and attrib_data['frequency_min'] != 1:
         root.add((propierty, SH.minCount, Literal(int(attrib_data['frequency_min']))))
@@ -269,7 +273,7 @@ def create_property(root, shape, cat_namespace, attrib_data, order):
     if 'example' in attrib_data:
         root.add((propierty, SKOS.example, Literal(attrib_data['example'])))        
     
-    message_str = f'Validation of {attrib_data['name']} failed!'
+    message_str = f"Validation of {attrib_data['name']} failed!"
     root.add((propierty, SH.message, Literal(message_str, lang='en')))          
     root.add((propierty, SH.name, Literal(attrib_data['name'], lang='en')))    
 
@@ -278,7 +282,7 @@ def create_property(root, shape, cat_namespace, attrib_data, order):
 
     root.add((propierty, SH.order,  Literal(int(order))))    
 
-
+# create shape for bounding box
 def create_BoundingBoxShape(root, cat_namespace):
     box_shape = cat_namespace[f'BoundingBoxShape']
     root.add((box_shape, RDF.type, SH.NodeShape))
@@ -294,7 +298,7 @@ def create_BoundingBoxShape(root, cat_namespace):
     attrib_data = {'name' : 'yMax', 'data_type' : 'float'}
     create_property(root, box_shape, cat_namespace, attrib_data, 3)
 
-
+# crate shape for coordiante 2d
 def create_Coordinate2DShape(root, cat_namespace):
     coordinate_shape = cat_namespace[f'Coordinate2DShape']
     root.add((coordinate_shape, RDF.type, SH.NodeShape))
@@ -306,7 +310,7 @@ def create_Coordinate2DShape(root, cat_namespace):
     attrib_data = {'name' : 'y', 'data_type' : 'float'}
     create_property(root, coordinate_shape, cat_namespace, attrib_data, 1)
 
-
+# create shape for range 2d
 def create_Range2DShape(root, cat_namespace):
     range_shape = cat_namespace[f'Range2DShape']
     root.add((range_shape, RDF.type, SH.NodeShape))
@@ -318,7 +322,7 @@ def create_Range2DShape(root, cat_namespace):
     attrib_data = {'name' : 'max', 'data_type' : 'float'}
     create_property(root, range_shape, cat_namespace, attrib_data, 0)   
 
-
+# create shape for link
 def create_LinkShape(root, cat_namespace):
     link_shape = cat_namespace[f'LinkShape']
     root.add((link_shape, RDF.type, SH.NodeShape))
@@ -332,7 +336,7 @@ def create_LinkShape(root, cat_namespace):
     #attrib_data = {'name' : 'data', 'data_type' : 'string', 'frequency_min' : 0}
     #create_property(root, link_shape, cat_namespace, attrib_data)
 
-
+# create data structure
 def create_data_structure(root, cat_namespace):
 
     for used_type in used_data_type_nodes:
@@ -347,7 +351,7 @@ def create_data_structure(root, cat_namespace):
         else:
             logger.error(f'data node not implmented: {used_type}')  
 
-
+# crate shacl
 def create_shacl(cat, cat_data, output_path, link_repro):
     
     cat_lowercase = cat.lower()
@@ -404,14 +408,15 @@ def create_shacl(cat, cat_data, output_path, link_repro):
     create_data_structure(shacl, cat_namespace)
     used_data_type_nodes.clear()
 
-    # write shacle       
+    # write shacl      
     file = output_path + shacl_name + '.ttl'
     with open(file, 'w') as f:
         f.write(shacl.serialize(format='turtle'))
         f.close()
         logger.info(f'write {shacl_name}')
         
-def fix_shacle(cat, output_path):
+# fix shacl ->  replace "sh:in_" with "sh:in"   
+def fix_shacl(cat, output_path):
     shacl_name = f'{cat}_shacl'
     file_name = output_path + shacl_name + '.ttl'    
     with open(file_name, 'r') as file:
@@ -430,20 +435,21 @@ def fix_shacle(cat, output_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog='main.py', description='ontology and shacle files are generated from an excel table')
+    # parse arguments
+    parser = argparse.ArgumentParser(prog='main.py', description='ontology and shacl files are generated from an excel table')
     parser.add_argument('-table', type=str,default='Metadata.xlsx', help='Path to Excel Table.')
-    parser.add_argument('-out', '--out', type=str, default='ontologies/', help='Path to exported ontology and shacle files.')    
+    parser.add_argument('-out', '--out', type=str, default='ontologies/', help='Path to exported ontology and shacl files.')    
     parser.add_argument('-url', '--url', type=str, default='https://github.com/GAIA-X4PLC-AAD/map-and-scenario-data/tools/ontologie_creator/ontologies/', help='URL for the ontologies.')
 
     args = parser.parse_args()
 
     table_file = args.table
     if not os.path.isfile(table_file):
-        logger.error(f'table file {table_file} not exists')
-        exit(1)
+        raise FileNotFoundError(f'table file {table_file} not exists')
+    
     attributes = read_from_excel(table_file)
 
-    #  write turtle files (ontologie and shacle)        
+    #  write turtle files (ontologie and shacl)        
     if not os.path.exists(args.out):
         os.makedirs(args.out)     
   
@@ -452,11 +458,11 @@ def main():
         # fill ontology
         create_onotology(cat, cat_data, args.out, args.url)
 
-        # fill shacle
+        # fill shacl
         create_shacl(cat, cat_data, args.out, args.url)
 
-        #fix sh.in in shacle
-        fix_shacle(cat, args.out)
+        #fix sh.in in shacl
+        fix_shacl(cat, args.out)
 
 if __name__ == '__main__':
     main()

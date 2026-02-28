@@ -1,14 +1,15 @@
 from pathlib import Path
 from lxml import etree
-from utils.log_config import handle_output
+from utils.subprocess import run_command
 
 import argparse
-import subprocess
 import logging
 
 DEBUG = False
 
 logger = logging.getLogger(__name__)
+
+ASAM_ODR_VERSION_URL: str = 'http://www.asam.de/ODR/16/'
 
 def main():
     parser = argparse.ArgumentParser(prog='main.py', description='Calls the java tool from VCS https://github.com/virtualcitySYSTEMS/opendriveconverter to convert an OpenDRIVE file into a geojson.')   
@@ -21,8 +22,7 @@ def main():
     if not xodr_file.is_absolute():
         xodr_file = xodr_file.resolve()
     if not xodr_file.exists():
-        logger.error(f'json file {xodr_file} not exists')
-        exit(1)
+        raise FileNotFoundError(f'json file {xodr_file} not exists')
         
     filename_out = Path(args.out)
     temp_path = Path(args.path)
@@ -30,7 +30,7 @@ def main():
     # fix header
     tree = etree.parse(xodr_file)
     root = tree.getroot()
-    root.set("xmlns", "http://www.asam.de/ODR/16/")
+    root.set("xmlns", ASAM_ODR_VERSION_URL)
 
     # write temp file
     new_temp_file = temp_path / 'geojson'
@@ -52,13 +52,7 @@ def main():
     script_call.append(filename_out.parent.as_posix())
     
     # run
-    try:    
-        result = subprocess.run(script_call, check=True, capture_output=True, text=True)
-        handle_output(result, 'vcs-odr-converter')
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Command failed with return code {e.returncode}")
-        handle_output(e, 'vcs-odr-converter')
-        exit(1)
+    run_command(cmd=script_call, name='vcs-odr-converter')
 
 if __name__ == '__main__':
     main()

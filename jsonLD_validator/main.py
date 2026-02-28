@@ -2,18 +2,18 @@ from pathlib import Path
 from pyshacl import validate
 from rdflib.namespace import SH, RDF
 from rdflib import Graph, Literal
-from utils.utils import load_jsonld_file, get_shacle_from_json_graph
+from utils.rdf import load_jsonld_file, get_shacl_from_json_graph
 
 import argparse
 import logging
 
 logger = logging.getLogger(__name__)
 
-gaiax_url_part = 'GAIA-X4PLC-AAD/ontology-management-base'
-
-
+# validate jsonld against shacl schema
 def validate_jsonld_against_shacl(data_graph : Graph, shacl_graph : Graph, json_LD_file: Path):
-    conforms, v_graph, v_text = validate(data_graph, shacl_graph=shacl_graph, 
+    conforms, v_graph, v_text = validate(data_graph, shacl_graph=shacl_graph,
+                                         data_graph_format="json-ld",
+                                         shacl_graph_format="turtle",
                                          inference='rdfs', 
                                          abort_on_first=False,
                                          advanced=True,  # enahced validation behavior
@@ -52,7 +52,7 @@ def main():
     data_graph = load_jsonld_file(json_LD_file)
 
     # load shacls
-    shacl_graph = get_shacle_from_json_graph(data_graph)
+    shacl_graph = get_shacl_from_json_graph(data_graph)
 
     # find all closed tags and set to True
     if args.closed:

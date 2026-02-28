@@ -1,16 +1,17 @@
 from lxml import etree
 from pathlib import Path
+from utils.json import read_json, write_json
 
 import argparse
 import logging
 import json
-import pickle
 
 logger = logging.getLogger(__name__)
 
+ASSET_TYPE: str = "OpenDRIVE"
 
-################ reduce functions ########################
-def calcExtrema(element, nodename):
+# calc min,max of values
+def calcExtrema(element, nodename) -> dict | None:
     if element is None:
         return None
     
@@ -30,17 +31,16 @@ def calcExtrema(element, nodename):
     return {'min': min_value, 'max': max_value}
 
 
-# reduce xml to json functions
-def extract_attributes(element, attributes):
-    #return {attr: element.get(attr) for attr in attributes if element.get(attr) is not None}
-    attres = {}
+# get only extractable attributes
+def extract_attributes(element, attributes) -> dict | None:
+    attribs = {}
     for attr in attributes:
         element_attr = element.get(attr)
         if element_attr is not None:
-            attres[attr] = element_attr
-    return attres
+            attribs[attr] = element_attr
+    return attribs
 
-
+# process element and get min, max and attributes
 def process_element(element, mapping):
     tag = element.tag
     node_data = {}
@@ -79,28 +79,15 @@ def process_element(element, mapping):
     else:
         return None     
     
-
-def read_json_file(file_path, binary):
-    if binary:
-        with open(file_path, 'rb') as f:
-            json_data = pickle.load(f)
-    else:
-        with open(file_path, 'r') as file:
-            json_data_binary = file.read()
-            json_data = json.loads(json_data_binary)
-    return json_data       
-
-
-# mapping table
-def load_mapping_table(mapping_file):
+# load mapping table
+def load_mapping_table(mapping_file : Path):
     if not Path(mapping_file).exists():
-        logger.info(f"file '{mapping_file}' not exist.")
-        return None
+        raise FileNotFoundError(f"file '{mapping_file}' not exist.")
     with open(mapping_file, 'r') as f:
         node_mapping = json.load(f)
     return node_mapping
 
-
+# convert, parse json attrib and child to xml
 def json_to_xml_add_attributes_and_children(parent, data):
     for key, value in data.items():
         if isinstance(value, dict):
@@ -111,7 +98,7 @@ def json_to_xml_add_attributes_and_children(parent, data):
         else:
             parent.set(key, str(value))
 
-
+# convert, parse json list to xml
 def json_to_xml_handle_list(parent, key, data_list):
     for item in data_list:
         element = etree.SubElement(parent, key)
@@ -120,9 +107,9 @@ def json_to_xml_handle_list(parent, key, data_list):
         else:
             element.text = str(item)
 
-
+# convert json to xml
 def json_to_xml(json_data):
-    root = etree.Element("OpenDRIVE")
+    root = etree.Element(ASSET_TYPE)
 
     for item in json_data:
         for key, value in item.items():
@@ -137,17 +124,8 @@ def json_to_xml(json_data):
     return root
 
 
-# io functions for JSON 
-def save_json(data, file_name, binary):
-    if binary:
-        with open(file_name, 'wb') as f:
-            pickle.dump(data, f)
-    else:
-        with open(file_name, 'w') as f:
-            json.dump(data, f, indent=4)
-  
-
 def main():
+    # parse argument
     parser = argparse.ArgumentParser(prog='main.py', description='reduces the original xml to relevant nodes and attributes (see mapping_tables) and writes a binary json for the extended search.')   
     parser.add_argument('filename', type=str,help='filename of asset in xml format.')
     parser.add_argument('-out', type=str, help='output filname for reduced file.')
@@ -156,8 +134,7 @@ def main():
     # Path to the XML file
     xml_file_path = Path(args.filename)
     if not xml_file_path.exists():
-        logger.error(f'json file {xml_file_path} not exists')
-        exit(1)
+        raise FileNotFoundError(f'json file {xml_file_path} not exists')
 
     # Target JSON file
     output_json_file = Path(args.out)
@@ -171,8 +148,6 @@ def main():
     script_dir = Path(__file__).parent.resolve()
     mapping_file = script_dir / mapping_name
     node_mapping = load_mapping_table(mapping_file)
-    if not node_mapping:
-        exit(1)
 
     # read xml 
     tree = etree.parse(xml_file_path)
@@ -186,14 +161,14 @@ def main():
             json_data.append(result)
 
     # write to json file
-    save_json(json_data, output_json_file, True)
+    write_json(output_json_file, json_data, binary=True)
 
     # test to read json, convert to xml and find nodes
     debug = False
     if debug:
         # read json
         binary = False
-        json_read_data = read_json_file(output_json_file, binary)
+        json_read_data = read_json(output_json_file, binary)
         # convert to xml
         root_read = json_to_xml(json_read_data)
         

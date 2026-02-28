@@ -6,10 +6,9 @@ import argparse
 import requests
 import shutil
 
-DEBUG = True
-
 logger = logging.getLogger(__name__)
 
+#  trigger if SD Creation Wizard is open
 def trigger_open_sd_wizard(endpoint_url):
     try:
         response = requests.post(endpoint_url)
@@ -19,6 +18,7 @@ def trigger_open_sd_wizard(endpoint_url):
             print(f"Failed to trigger SD Wizard: {response.status_code}")
     except Exception as e:
         print(f"Error triggering SD Wizard: {e}")
+
 
 def post_filepath(file_path, endpoint_url, output_path = None):
     try:
@@ -32,10 +32,8 @@ def post_filepath(file_path, endpoint_url, output_path = None):
     except Exception as e:
         print(f"Error sending file path: {e}")
         
+# check if combined json is avaiable     
 def check_combined_json(endpoint_url):
-    if DEBUG:
-        return
-
     while True:
         response = requests.get(endpoint_url)  # Repeat the GET request
         if response.status_code == 204:
@@ -49,38 +47,41 @@ def check_combined_json(endpoint_url):
             break  # Exit the loop if there is an error
         
 def main():
+    # parse arguments
     parser = argparse.ArgumentParser(prog='main.py', description='calls the sd creation wizard with json and merged shacl file to fill the non-extractable attributes from the user')
-    parser.add_argument('filename', type=str,help='filename of json LD file')
-    parser.add_argument('-shacl', type=str,help='merged shacl file')
+    parser.add_argument('filename', type=str, help='filename of json LD file')
+    parser.add_argument('-shacl', type=str, help='merged shacl file')
+    parser.add_argument('-enable', type=str, help='if true call wizard and copy file to out, if false copy input to out')
     parser.add_argument('-out', type=str, help='output filename for enhanced json LD file')
     args = parser.parse_args()
 
     jsonLD_file = Path(args.filename)
     if not jsonLD_file.exists():
-        logger.error(f'jsonLD file not exist {jsonLD_file}')
-        exit(1)
+        raise FileNotFoundError(f'jsonLD file not exist {jsonLD_file}')
 
     shacl_file = Path(args.shacl)
     if not shacl_file.exists():
-        logger.error(f'shacl file not exist {shacl_file}')
-        exit(1)
+        raise FileNotFoundError(f'shacl file not exist {shacl_file}')
 
     output_path = Path(args.out)         
 
-    if DEBUG:
+    enable = Path(args.enable)
+    if enable == 'true':
+        # call sd wizrad in docker composed
+        trigger_open_sd_wizard('http://localhost:3000/openSdWizard')
+
+        # use jsonLD_file, shacl_file
+        post_filepath(str(jsonLD_file), 'http://localhost:3000/processJsonLDFile', str(output_path))
+        post_filepath(str(shacl_file), 'http://localhost:3000/processShaclFile')
+        # get enhanced jsonLD file
+        # copy to target file location
+        check_combined_json('http://localhost:3000/processCombinedJsonFile')
+    else:
+        # copy only input file to output
         shutil.copy2(jsonLD_file, output_path)
         logger.info(f'copy json ld to {output_path}')
         return
 
-    # call sd wizrad in docker composed
-    trigger_open_sd_wizard('http://localhost:3000/openSdWizard')
-
-    # use jsonLD_file, shacl_file
-    post_filepath(str(jsonLD_file), 'http://localhost:3000/processJsonLDFile', str(output_path))
-    post_filepath(str(shacl_file), 'http://localhost:3000/processShaclFile')
-    # get enhanced jsonLD file
-    # copy to target file location
-    check_combined_json('http://localhost:3000/processCombinedJsonFile')
 
 if __name__ == '__main__':
     main()
